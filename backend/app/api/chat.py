@@ -11,6 +11,7 @@ from google.genai import types
 from app.config import settings
 from app.schemas import ChatRequest, ChatResponse, Citation
 from app.services.embeddings import embed_query
+from app.services.graph_store import get_graph_facts
 from app.services.vector_store import RetrievedChunk, search_chunks
 
 router = APIRouter()
@@ -25,8 +26,12 @@ SYSTEM_INSTRUCTION = (
 )
 
 
-def _generate_answer_sync(question: str, chunks: list[RetrievedChunk]) -> str:
-    """Call Gemini synchronously to synthesize a grounded answer from retrieved chunks."""
+def _generate_answer_sync(
+    question: str,
+    chunks: list[RetrievedChunk],
+    graph_facts: list[str] | None = None,
+) -> str:
+    """Call Gemini synchronously to synthesize a grounded answer from vector + graph context."""
     if not settings.gemini_api_key:
         raise RuntimeError("GEMINI_API_KEY is not set. Add it to your .env file.")
 
@@ -37,9 +42,14 @@ def _generate_answer_sync(question: str, chunks: list[RetrievedChunk]) -> str:
             f"{chunk.content}"
         )
 
+    graph_section = ""
+    if graph_facts:
+        graph_section = "\n\nKnowledge Graph Facts:\n" + "\n".join(f"- {fact}" for fact in graph_facts)
+
     prompt = (
         "Website excerpts:\n\n"
         + "\n\n---\n\n".join(context_blocks)
+        + graph_section
         + f"\n\nUser question: {question}"
     )
 
@@ -91,7 +101,12 @@ async def chat_with_website(payload: ChatRequest) -> ChatResponse:
         )
 
     try:
-        answer = await asyncio.to_thread(_generate_answer_sync, payload.question, chunks)
+        graph_facts = await get_graph_facts(payload.site_id, limit=20)
+    except Exception:
+        graph_facts = []
+
+    try:
+        answer = await asyncio.to_thread(_generate_answer_sync, payload.question, chunks, graph_facts)
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

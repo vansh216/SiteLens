@@ -1,4 +1,26 @@
+from typing import Literal
+
 from pydantic import BaseModel, HttpUrl
+
+NodeType = Literal[
+    "Company",
+    "Product",
+    "Service",
+    "Industry",
+    "Customer",
+    "Person",
+    "Technology",
+    "Location",
+]
+
+RelationType = Literal[
+    "OFFERS",
+    "SERVES",
+    "COMPETES_WITH",
+    "LED_BY",
+    "USES",
+    "LOCATED_IN",
+]
 
 
 class IngestRequest(BaseModel):
@@ -11,6 +33,8 @@ class IngestResponse(BaseModel):
     url: str
     pages_crawled: int
     chunks_stored: int
+    entities_extracted: int = 0
+    relationships_extracted: int = 0
     status: str
 
 
@@ -40,3 +64,43 @@ class CompareResponse(BaseModel):
     site_ids: list[str]
     comparison_markdown: str
     shared_graph_insights: list[str] = []
+
+
+class ExtractedEntity(BaseModel):
+    name: str
+    type: NodeType
+    source_url: str
+
+
+class ExtractedRelationship(BaseModel):
+    source: str
+    source_type: NodeType
+    relation: RelationType
+    target: str
+    target_type: NodeType
+    source_url: str
+
+
+class GraphExtractionResult(BaseModel):
+    entities: list[ExtractedEntity] = []
+    relationships: list[ExtractedRelationship] = []
+
+
+class GraphNode(BaseModel):
+    id: str
+    label: str
+    type: str
+    source_url: str
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+    relation: str
+    source_url: str
+
+
+class GraphResponse(BaseModel):
+    site_id: str
+    nodes: list[GraphNode] = []
+    edges: list[GraphEdge] = []
