@@ -8,8 +8,9 @@ from app.schemas import IngestRequest, IngestResponse
 from app.services.chunker import chunk_pages
 from app.services.crawler import crawl_website, generate_site_id
 from app.services.embeddings import embed_texts
-from app.services.extractor import extract_graph_from_pages
+from app.services.extractor import extract_company_profile, extract_graph_from_pages
 from app.services.graph_store import upsert_graph
+from app.services.profile_store import save_company_profile
 from app.services.vector_store import upsert_chunks
 
 router = APIRouter()
@@ -46,6 +47,8 @@ async def ingest_website(payload: IngestRequest) -> IngestResponse:
         stored_count = await upsert_chunks(site_id=site_id, chunks=chunks, vectors=vectors)
         extraction = await extract_graph_from_pages(pages)
         entities_count, rels_count = await upsert_graph(site_id=site_id, extraction=extraction)
+        profile = await extract_company_profile(site_id=site_id, url=url_str, pages=pages)
+        await save_company_profile(profile)
     except RuntimeError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
