@@ -1,88 +1,75 @@
-"""SQLite cache for structured CompanyProfile JSON to avoid repeat Gemini calls."""
+"""Redis cache for structured CompanyProfile JSON to avoid repeat Gemini calls."""
 
 from __future__ import annotations
 
-import asyncio
-import json
-import sqlite3
-from pathlib import Path
+from redis.asyncio import Redis
 
 from app.config import settings
 from app.schemas import CompanyProfile
 
-
-def _init_db(db_path: Path) -> None:
-    """Create parent directory and profiles table if they do not exist."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS company_profiles (
-                site_id TEXT PRIMARY KEY,
-                url TEXT NOT NULL,
-                profile_json TEXT NOT NULL,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-        conn.commit()
+PROFILE_KEY_PREFIX = "sitelens:profile:"
+SITES_SET_KEY = "sitelens:sites"
 
 
-def _save_sync(profile: CompanyProfile) -> None:
-    db_path = Path(settings.sqlite_db_path)
-    _init_db(db_path)
-    with sqlite3.connect(db_path) as conn:
-        conn.execute(
-            """
-            INSERT INTO company_profiles (site_id, url, profile_json, updated_at)
-            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(site_id) DO UPDATE SET
-                url = excluded.url,
-                profile_json = excluded.profile_json,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (profile.site_id, profile.url, profile.model_dump_json()),
-        )
-        conn.commit()
+def _get_redis_client() -> Redis:
+    """Create an async Redis client from settings."""
+    return Redis.from_url(settings.redis_url, decode_responses=True)
 
 
-def _get_sync(site_id: str) -> CompanyProfile | None:
-    db_path = Path(settings.sqlite_db_path)
-    if not db_path.exists():
-        return None
-    _init_db(db_path)
-    with sqlite3.connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT profile_json FROM company_profiles WHERE site_id = ?",
-            (site_id,),
-        ).fetchone()
-    if not row:
-        return None
-    return CompanyProfile.model_validate_json(row[0])
-
-
-def _list_sync() -> list[CompanyProfile]:
-    db_path = Path(settings.sqlite_db_path)
-    if not db_path.exists():
-        return []
-    _init_db(db_path)
-    with sqlite3.connect(db_path) as conn:
-        rows = conn.execute(
-            "SELECT profile_json FROM company_profiles ORDER BY updated_at DESC"
-        ).fetchall()
-    return [CompanyProfile.model_validate(json.loads(r[0])) for r in rows]
+def _profile_key(site_id: str) -> str:
+    return f"{PROFILE_KEY_PREFIX}{site_id}"
 
 
 async def save_company_profile(profile: CompanyProfile) -> None:
-    """Persist a structured CompanyProfile in the SQLite cache."""
-    await asyncio.to_thread(_save_sync, profile)
+    """Persist a structured CompanyProfile in Redis with configurable TTL."""
+    client = _get_redis_client()
+    try:
+        key = _profile_key(profile.site_id)
+        payload = profile.model_dump_json()
+        if settings.profile_cache_ttl > 0:
+            await client.set(key, payload, ex=settings.profile_cache_ttl)
+        else:
+            await client.set(key, payload)
+        await client.sadd(SITES_SET_KEY, profile.site_id)
+    finally:
+        await client.aclose()
 
 
 async def get_company_profile(site_id: str) -> CompanyProfile | None:
-    """Load a cached CompanyProfile by site_id, or None if not cached."""
-    return await asyncio.to_thread(_get_sync, site_id)
+    """Load a cached CompanyProfile from Redis by site_id, or None if missing/expired."""
+    client = _get_redis_client()
+    try:
+        raw = await client.get(_profile_key(site_id))
+        if not raw:
+            return None
+        return CompanyProfile.model_validate_json(raw)
+    finally:
+        await client.aclose()
 
 
 async def list_company_profiles() -> list[CompanyProfile]:
-    """List all cached company profiles."""
-    return await asyncio.to_thread(_list_sync)
+    """List all cached company profiles stored in Redis."""
+    client = _get_redis_client()
+    try:
+        site_ids = await client.smembers(SITES_SET_KEY)
+        if not site_ids:
+            return []
+
+        ordered_ids = sorted(site_ids)
+        keys = [_profile_key(sid) for sid in ordered_ids]
+        values = await client.mget(keys)
+
+        profiles: list[CompanyProfile] = []
+        expired_ids: list[str] = []
+        for sid, raw in zip(ordered_ids, values, strict=True):
+            if raw:
+                profiles.append(CompanyProfile.model_validate_json(raw))
+            else:
+                expired_ids.append(sid)
+
+        if expired_ids:
+            await client.srem(SITES_SET_KEY, *expired_ids)
+
+        return profiles
+    finally:
+        await client.aclose()

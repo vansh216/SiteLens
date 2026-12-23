@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from mcp.server.fastmcp import FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:  # mcp < 2.0
+    from mcp.server.fastmcp import FastMCP
 
 from app.api.chat import chat_with_website
 from app.api.ingest import ingest_website as api_ingest_website
@@ -16,7 +19,7 @@ mcp = FastMCP("SiteLens")
 
 @mcp.tool()
 async def ingest_website(url: str, max_pages: int = 15) -> dict:
-    """Crawl and index a company website into Qdrant, Neo4j, and SQLite, returning site_id."""
+    """Crawl and index a company website into Qdrant, Neo4j, and Redis, returning site_id."""
     result = await api_ingest_website(IngestRequest(url=url, max_pages=max_pages))
     return result.model_dump()
 
