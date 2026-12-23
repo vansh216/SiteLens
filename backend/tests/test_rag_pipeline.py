@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.schemas import CompanyProfile, GraphExtractionResult
 from app.services.chunker import TextChunk
 from app.services.crawler import CrawledPage
 from app.services.vector_store import RetrievedChunk, search_chunks, upsert_chunks
@@ -72,10 +73,21 @@ def test_ingest_endpoint_success() -> None:
         CrawledPage(url="https://acme.com", title="Acme", markdown="# Acme\nWe build AI tools."),
     ]
 
+    fake_profile = CompanyProfile(
+        site_id="acme-com-123456",
+        url="https://acme.com",
+        company_name="Acme",
+        summary="We build AI tools.",
+    )
+
     with (
         patch("app.api.ingest.crawl_website", AsyncMock(return_value=fake_pages)),
         patch("app.api.ingest.embed_texts", AsyncMock(return_value=[[0.1, 0.2, 0.3]])),
         patch("app.api.ingest.upsert_chunks", AsyncMock(return_value=1)),
+        patch("app.api.ingest.extract_graph_from_pages", AsyncMock(return_value=GraphExtractionResult())),
+        patch("app.api.ingest.upsert_graph", AsyncMock(return_value=(0, 0))),
+        patch("app.api.ingest.extract_company_profile", AsyncMock(return_value=fake_profile)),
+        patch("app.api.ingest.save_company_profile", AsyncMock(return_value=None)),
     ):
         resp = client.post("/api/ingest", json={"url": "https://acme.com", "max_pages": 5})
 

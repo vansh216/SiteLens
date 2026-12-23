@@ -8,7 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.config import settings
-from app.schemas import ExtractedEntity, ExtractedRelationship, GraphExtractionResult
+from app.schemas import CompanyProfile, ExtractedEntity, ExtractedRelationship, GraphExtractionResult
 from app.services.crawler import CrawledPage
 
 MAX_CHARS_PER_PAGE = 6000
@@ -87,3 +87,60 @@ async def extract_graph_from_pages(pages: list[CrawledPage]) -> GraphExtractionR
         entities=list(seen_entities.values()),
         relationships=list(seen_rels.values()),
     )
+
+
+def _extract_profile_sync(site_id: str, url: str, pages: list[CrawledPage]) -> CompanyProfile:
+    """Call Gemini synchronously to extract a structured CompanyProfile JSON."""
+    if not settings.gemini_api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set. Add it to your .env file.")
+
+    # Prioritize homepage, about, products, and pricing pages within token budget
+    sample_pages = pages[:6]
+    page_blocks = [
+        f"=== PAGE URL: {page.url} | TITLE: {page.title} ===\n{page.markdown[:4000]}"
+        for page in sample_pages
+    ]
+    prompt = (
+        f"Extract a structured company profile for site_id='{site_id}' and url='{url}' "
+        "using ONLY the provided website pages. If pricing or any field is not mentioned, "
+        "state 'Not specified on site' or leave the list empty.\n\n"
+        + "\n\n".join(page_blocks)
+    )
+
+    client = genai.Client(api_key=settings.gemini_api_key)
+    response = client.models.generate_content(
+        model=settings.gemini_chat_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=CompanyProfile,
+            temperature=0.0,
+        ),
+    )
+
+    if getattr(response, "parsed", None) is not None:
+        profile = CompanyProfile.model_validate(response.parsed)
+    elif response.text:
+        profile = CompanyProfile.model_validate_json(response.text)
+    else:
+        profile = CompanyProfile(
+            site_id=site_id,
+            url=url,
+            company_name=url,
+            summary="No summary could be extracted.",
+        )
+
+    profile.site_id = site_id
+    profile.url = url
+    if not profile.source_urls:
+        profile.source_urls = [p.url for p in sample_pages]
+    return profile
+
+
+async def extract_company_profile(
+    site_id: str,
+    url: str,
+    pages: list[CrawledPage],
+) -> CompanyProfile:
+    """Extract a structured CompanyProfile from crawled pages."""
+    return await asyncio.to_thread(_extract_profile_sync, site_id, url, pages)

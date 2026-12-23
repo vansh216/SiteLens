@@ -6,6 +6,7 @@ google-genai==1.0.0
 crawl4ai==0.4.247
 qdrant-client==1.12.1
 neo4j==5.27.0
+redis==5.2.1
 mcp==1.2.0
 pytest==8.3.4
 pytest-asyncio==0.25.0

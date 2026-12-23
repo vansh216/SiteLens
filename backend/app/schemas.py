@@ -104,3 +104,17 @@ class GraphResponse(BaseModel):
     site_id: str
     nodes: list[GraphNode] = []
     edges: list[GraphEdge] = []
+
+
+class CompanyProfile(BaseModel):
+    site_id: str
+    url: str
+    company_name: str
+    summary: str
+    products: list[str] = []
+    target_customers: list[str] = []
+    pricing: str = "Not specified on site"
+    tech_stack: list[str] = []
+    locations: list[str] = []
+    key_people: list[str] = []
+    source_urls: list[str] = []

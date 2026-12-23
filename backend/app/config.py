@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     neo4j_password: str = "password123"
 
     max_crawl_pages: int = 15
-    sqlite_db_path: str = "./data/sitelens.db"
+    redis_url: str = "redis://localhost:6379/0"
+    profile_cache_ttl: int = 86400
     cors_origins: list[str] = ["http://localhost:3000"]
 
 

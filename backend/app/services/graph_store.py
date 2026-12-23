@@ -173,3 +173,39 @@ async def get_graph_facts(site_id: str, limit: int = 20) -> list[str]:
         await driver.close()
 
     return facts
+
+
+async def get_shared_graph_insights(site_ids: list[str], limit: int = 15) -> list[str]:
+    """Find shared entities (industries, technologies, products, competitors) across site_ids."""
+    if len(site_ids) < 2:
+        return []
+
+    driver = _get_driver()
+    insights: list[str] = []
+
+    try:
+        async with driver.session() as session:
+            result = await session.run(
+                """
+                MATCH (n)
+                WHERE n.site_id IN $site_ids
+                WITH toLower(n.name) AS norm_name,
+                     head(collect(n.name)) AS display_name,
+                     COALESCE(head(collect(n.node_type)), head(labels(n))) AS node_type,
+                     collect(DISTINCT n.site_id) AS sites
+                WHERE size(sites) > 1
+                RETURN display_name, node_type, sites
+                LIMIT $limit
+                """,
+                site_ids=site_ids,
+                limit=limit,
+            )
+            async for record in result:
+                sites_str = ", ".join(record["sites"])
+                insights.append(
+                    f"Shared {record['node_type']}: {record['display_name']} (present in: {sites_str})"
+                )
+    finally:
+        await driver.close()
+
+    return insights

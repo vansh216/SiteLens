@@ -21,6 +21,15 @@ services:
       - neo4j_data:/data
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: sitelens-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -33,11 +42,14 @@ services:
     environment:
       - QDRANT_URL=http://qdrant:6333
       - NEO4J_URI=bolt://neo4j:7687
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
       - qdrant
       - neo4j
+      - redis
     restart: unless-stopped
 
 volumes:
   qdrant_storage:
   neo4j_data:
+  redis_data:

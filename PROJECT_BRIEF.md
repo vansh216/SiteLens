@@ -19,7 +19,7 @@
 | **Orchestration** | LangGraph + plain Python retrieval | Multi-step compare flow |
 | **Reranker** | `bge-reranker` | Reranks merged vector + graph context |
 | **MCP** | Official Python MCP SDK (`FastMCP`) | Mounted next to FastAPI |
-| **Cache / Profiles** | SQLite (or Postgres) | Caches crawled pages & JSON profiles to protect Gemini quota |
+| **Cache / Profiles** | Redis (`redis.asyncio`) | Caches JSON profiles with TTL to protect Gemini quota |
 | **Evaluation** | RAGAS / 20–30 question test set | Measures faithfulness, correctness, citation accuracy |
 
 ---
